@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>YouTube AI Chat + Image Gen</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body {
+  background: radial-gradient(circle at top left, #0f172a, #020617);
+}
+.glass {
+  background: rgba(255,255,255,0.05);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.1);
+}
+.scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.2);
+  border-radius: 10px;
+}
+</style>
+</head>
+<body class="text-white min-h-screen flex flex-col">
+
+<!-- Header -->
+<div class="flex justify-between items-center p-4 glass">
+  <h1 class="text-lg font-semibold">YouTube AI Chat</h1>
+  <button onclick="openSettings()" class="text-xl">⚙️</button>
+</div>
+
+<!-- URL Input -->
+<div class="p-4 space-y-3 glass m-4 rounded-2xl">
+  <input id="youtubeUrl" type="text" placeholder="Paste YouTube URL..."
+    class="w-full p-3 rounded-xl bg-white/10 focus:outline-none"/>
+  <button onclick="loadVideo()"
+    class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 transition">
+    Load Video
+  </button>
+  <div id="videoStatus" class="text-sm text-gray-400"></div>
+</div>
+
+<!-- Chat -->
+<div id="chatContainer"
+  class="flex-1 overflow-y-auto p-4 space-y-4 scrollbar">
+</div>
+
+<!-- Input -->
+<div class="p-4 glass space-y-3">
+  <input id="userInput" type="text"
+    placeholder="Ask about the video OR describe an image..."
+    class="w-full p-3 rounded-xl bg-white/10 focus:outline-none"/>
+
+  <div class="flex justify-between items-center">
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" id="imageMode" />
+      Generate Image Instead
+    </label>
+
+    <button onclick="sendMessage()"
+      class="px-6 py-2 rounded-xl bg-green-600 hover:bg-green-700 transition">
+      Send
+    </button>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div id="settingsModal"
+  class="fixed inset-0 bg-black/60 hidden items-center justify-center">
+  <div class="glass p-6 rounded-2xl w-11/12 max-w-md space-y-4">
+    <h2 class="text-lg font-semibold">Settings</h2>
+
+    <div>
+      <label class="text-sm text-gray-300">OpenRouter API Key</label>
+      <input id="apiKeyInput" type="password"
+        class="w-full p-3 rounded-xl bg-white/10 mt-1"/>
+    </div>
+
+    <div>
+      <label class="text-sm text-gray-300">Model Name</label>
+      <input id="modelInput" type="text"
+        placeholder="e.g., google/gemini-2.5-flash OR openai/dall-e-3"
+        class="w-full p-3 rounded-xl bg-white/10 mt-1"/>
+    </div>
+
+    <div class="flex justify-end gap-3">
+      <button onclick="closeSettings()"
+        class="px-4 py-2 bg-gray-600 rounded-xl">Cancel</button>
+      <button onclick="saveSettings()"
+        class="px-4 py-2 bg-blue-600 rounded-xl">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let videoContext = "";
+
+window.onload = () => {
+  document.getElementById("apiKeyInput").value =
+    localStorage.getItem("openrouter_api_key") || "";
+  document.getElementById("modelInput").value =
+    localStorage.getItem("openrouter_model") || "";
+};
+
+function openSettings() {
+  document.getElementById("settingsModal").classList.remove("hidden");
+  document.getElementById("settingsModal").classList.add("flex");
+}
+
+function closeSettings() {
+  document.getElementById("settingsModal").classList.add("hidden");
+}
+
+function saveSettings() {
+  localStorage.setItem("openrouter_api_key",
+    document.getElementById("apiKeyInput").value);
+  localStorage.setItem("openrouter_model",
+    document.getElementById("modelInput").value);
+  closeSettings();
+}
+
+async function loadVideo() {
+  const url = document.getElementById("youtubeUrl").value.trim();
+  if (!url) return alert("Enter YouTube URL");
+
+  const status = document.getElementById("videoStatus");
+  status.innerHTML = "Fetching transcript... ⏳";
+
+  try {
+    const response = await fetch("https://r.jina.ai/" + url);
+    videoContext = await response.text();
+    status.innerHTML = "Transcript Loaded ✅";
+  } catch {
+    status.innerHTML = "Failed to load transcript ❌";
+  }
+}
+
+function addMessage(content, isUser=false, isImage=false) {
+  const div = document.createElement("div");
+  div.className = `p-3 rounded-2xl max-w-[80%] ${
+    isUser ? "bg-blue-600 ml-auto" : "bg-white/10"
+  }`;
+
+  if (isImage) {
+    const img = document.createElement("img");
+    img.src = content;
+    img.className = "rounded-xl mt-2";
+    div.appendChild(img);
+  } else {
+    div.innerText = content;
+  }
+
+  document.getElementById("chatContainer").appendChild(div);
+  document.getElementById("chatContainer").scrollTop =
+    document.getElementById("chatContainer").scrollHeight;
+}
+
+async function sendMessage() {
+  const message = document.getElementById("userInput").value.trim();
+  if (!message) return;
+
+  const apiKey = localStorage.getItem("openrouter_api_key");
+  const model = localStorage.getItem("openrouter_model");
+  const imageMode = document.getElementById("imageMode").checked;
+
+  if (!apiKey || !model)
+    return alert("Set API Key & Model in Settings");
+
+  addMessage(message, true);
+  document.getElementById("userInput").value = "";
+
+  const loadingDiv = document.createElement("div");
+  loadingDiv.className = "p-3 rounded-2xl bg-white/10";
+  loadingDiv.innerText = "Processing... ⏳";
+  document.getElementById("chatContainer").appendChild(loadingDiv);
+
+  try {
+
+    if (imageMode) {
+
+      const response = await fetch("https://openrouter.ai/api/v1/images/generations", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + apiKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: model,
+          prompt: message,
+          size: "1024x1024"
+        })
+      });
+
+      const data = await response.json();
+      loadingDiv.remove();
+
+      if (data.data && data.data[0].url) {
+        addMessage(data.data[0].url, false, true);
+      } else {
+        addMessage("Image generation failed.");
+      }
+
+    } else {
+
+      if (!videoContext)
+        return alert("Load a video first");
+
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + apiKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: [
+            {
+              role: "system",
+              content: "Use this video transcript:\n\n" + videoContext
+            },
+            {
+              role: "user",
+              content: message
+            }
+          ]
+        })
+      });
+
+      const data = await response.json();
+      loadingDiv.remove();
+
+      if (data.choices && data.choices.length > 0) {
+        addMessage(data.choices[0].message.content);
+      } else {
+        addMessage("No response from model.");
+      }
+    }
+
+  } catch {
+    loadingDiv.remove();
+    addMessage("API Error.");
+  }
+}
+</script>
+
+</body>
+</html>
